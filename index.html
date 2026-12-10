@@ -34,7 +34,7 @@ summary{cursor:pointer;font-family:Georgia,serif;font-size:1.1rem;font-weight:70
 <body>
 <main>
 <h1>🎅 Secret Santa</h1>
-<p class="sub">Pick your name. Choose a PIN. Find out who you're gifting.</p>
+<p class="sub">Pick your name. Enter your private claim code the first time, then choose a PIN.</p>
 <div id="app"></div>
 </main>
 <script>
@@ -46,12 +46,12 @@ var SUPABASE_KEY = 'sb_publishable_YXQC0KJFHTnCPwp_KqAPHA_ytjgzofa';
   var st=null,result=null,revealed=false,busy=false,msg='',msgOk=false,orgMsg='',orgOk=false,orgOpen=false,draft=null,lastName='';
   try{lastName=localStorage.getItem('santa-name')||'';}catch(e){}
 
-  function esc(s){return String(s).replace(/[&<"'>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
   function api(fn,args){
     return fetch(SUPABASE_URL+'rpc/'+fn,{method:'POST',headers:{'apikey':SUPABASE_KEY,'Content-Type':'application/json'},body:JSON.stringify(args||{})})
       .then(function(r){return r.json();});
   }
-  function load(){return api('get_state').then(function(s){st=s;render();}).catch(function(){app.innerHTML='<div class="card"><h2>Can\'t connect</h2><p class="note">Check the Supabase URL and key in this file.</p></div>';});}
+  function load(){return api('get_state').then(function(s){st=s;render();}).catch(function(){app.innerHTML='<div class="card"><h2>Can\'t connect</h2><p class="note">Check the Supabase URL and key, and confirm the setup SQL was run.</p></div>';});}
 
   function render(){
     if(!st){app.innerHTML='<div class="card">Loading…</div>';return;}
@@ -61,14 +61,15 @@ var SUPABASE_KEY = 'sb_publishable_YXQC0KJFHTnCPwp_KqAPHA_ytjgzofa';
     }else if(result){
       h+='<div class="card"><h2>Hi '+esc(result.name)+'! Your secret mission</h2><div class="reveal" id="rv">'+
         (revealed?'<div class="hint">You are Secret Santa for</div><div class="big">'+esc(result.recipient)+'</div>':'<div class="hint">Tap to reveal who you\'re gifting</div><div class="big">🎁</div>')+
-        '</div><p class="note">Come back any time: pick your name and enter your PIN to see this again. Keep it secret!</p><button class="alt" id="done">Done</button></div>';
+        '</div><p class="note">Come back any time: select your name and enter your PIN to see this again. Keep it secret!</p><button class="alt" id="done">Done</button></div>';
     }else{
       var sel=names.slice().sort().map(function(n){return '<option'+(n===lastName?' selected':'')+'>'+esc(n)+'</option>';}).join('');
-      h+='<div class="card"><h2>Find your person</h2><label for="who">Who are you?</label><select id="who">'+sel+'</select>'+
-        '<label for="pin">Your PIN (4+ characters)</label><input id="pin" type="password" autocomplete="off" placeholder="Choose one the first time">'+
-        '<button id="go"'+(busy?' disabled':'')+'>'+ (busy?'Working…':'Show me my person 🎲')+'</button>'+ 
+      h+='<div class="card"><h2>Find your person</h2><label for="who">Who are you?</label><select id="who">'+sel+'</select>'+ 
+        '<label for="claim">Private claim code (required for your first draw only)</label><input id="claim" type="password" autocomplete="off" placeholder="Enter the private code you received">'+
+        '<label for="pin">Your private PIN (4+ characters)</label><input id="pin" type="password" autocomplete="off" placeholder="Choose your own PIN on first draw">'+
+        '<button id="go"'+(busy?' disabled':'')+'>'+(busy?'Working…':'Show me my person 🎲')+'</button>'+ 
         (msg?'<div class="'+(msgOk?'ok':'err')+'">'+esc(msg)+'</div>':'')+
-        '<p class="note"><b>First time?</b> Pick your own name and make up a PIN, then you\'ll draw. <b>Back again?</b> Same name and PIN. Nobody else, not even the organizer, can see your result.</p></div>';
+        '<p class="note"><b>First draw?</b> Enter the private claim code sent to you and choose a PIN that only you know. <b>Already drawn?</b> Enter the same PIN; you do not need the claim code again. The organizer cannot see your recipient.</p></div>';
       var pct=Math.round(100*drawn.length/names.length);
       h+='<div class="card"><h2>Progress</h2><div class="prog"><div style="width:'+pct+'%"></div></div><div class="note">'+drawn.length+' of '+names.length+' have drawn</div></div>';
     }
@@ -76,22 +77,30 @@ var SUPABASE_KEY = 'sb_publishable_YXQC0KJFHTnCPwp_KqAPHA_ytjgzofa';
       '<label for="nm">Names (one per line, include yourself)</label><textarea id="nm">'+esc(draft!==null?draft:names.join('\n'))+'</textarea>'+ 
       '<label for="op">Organizer password'+(st.has_organizer?'':' (choose one now)')+'</label><input id="op" type="password" autocomplete="off">'+ 
       '<button id="save" class="alt">Save names</button>'+ (orgMsg?'<div class="'+(orgOk?'ok':'err')+'">'+esc(orgMsg)+'</div>':'')+ 
-      '<p class="note">Saving starts a fresh round and clears all draws. Only add 3 or more names. You can\'t see anyone\'s result from here.</p></details></div>';
+      '<p class="note">Saving starts a fresh round and clears all draws and claim codes. Only add 3 or more names. You can\'t see anyone\'s result from here.</p></details></div>';
     app.innerHTML=h;
 
     var rv=document.getElementById('rv');if(rv)rv.onclick=function(){revealed=!revealed;render();};
     var dn=document.getElementById('done');if(dn)dn.onclick=function(){result=null;revealed=false;msg='';load();};
     var go=document.getElementById('go');if(go)go.onclick=doDraw;
     var pin=document.getElementById('pin');if(pin)pin.onkeydown=function(e){if(e.key==='Enter')doDraw();};
+    var claim=document.getElementById('claim');if(claim)claim.onkeydown=function(e){if(e.key==='Enter')doDraw();};
     var org=document.getElementById('org');org.ontoggle=function(){orgOpen=org.open;};
     document.getElementById('nm').oninput=function(e){draft=e.target.value;};
     document.getElementById('save').onclick=doSave;
   }
 
   function doDraw(){
-    var name=document.getElementById('who').value,pin=document.getElementById('pin').value;
+    var name=document.getElementById('who').value;
+    var pin=document.getElementById('pin').value;
+    var claim=document.getElementById('claim').value;
+    var drawn=st.drawn||[];
+    var alreadyDrawn=drawn.indexOf(name)!==-1;
+    if(!alreadyDrawn&&claim.trim().length<6){
+      msg='Enter the private claim code you received (at least 6 characters).';msgOk=false;render();return;
+    }
     busy=true;msg='';render();
-    api('draw',{p_name:name,p_pin:pin}).then(function(r){
+    api('claim_and_draw',{p_name:name,p_claim_code:alreadyDrawn?'already-claimed':claim.trim(),p_pin:pin}).then(function(r){
       busy=false;
       if(r&&r.ok){lastName=name;try{localStorage.setItem('santa-name',name);}catch(e){}result={name:name,recipient:r.recipient};revealed=false;load();}
       else{msg=(r&&r.error)||'Something went wrong.';msgOk=false;load();}
@@ -105,7 +114,7 @@ var SUPABASE_KEY = 'sb_publishable_YXQC0KJFHTnCPwp_KqAPHA_ytjgzofa';
     if(st.drawn&&st.drawn.length&&!confirm('Some people have already drawn. Saving starts a new round and clears all draws. Continue?'))return;
     orgOpen=true;
     api('save_names',{org_pin:pin,new_names:names}).then(function(r){
-      if(r&&r.ok){orgMsg='Saved! Share this page\'s link with your friends.';orgOk=true;draft=null;result=null;}
+      if(r&&r.ok){orgMsg='Saved! Remember, starting a new round clears claim codes; issue new codes before anyone draws.';orgOk=true;draft=null;result=null;}
       else{orgMsg=(r&&r.error)||'Something went wrong.';orgOk=false;}
       load();
     }).catch(function(){orgMsg='Network problem. Try again.';orgOk=false;load();});
