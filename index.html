@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Secret Santa</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#fbf6ee;--card:#fff;--text:#2a1a1a;--muted:#7a6a68;--red:#c0392b;--green:#1f6f4a;--line:#eadfd0;--soft:#f4ece0}
+@media (prefers-color-scheme: dark){:root{--bg:#171211;--card:#231b1a;--text:#f5ebe4;--muted:#a89790;--red:#ef6a5b;--green:#4fbf8a;--line:#3a2e2c;--soft:#2b2220}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Georgia,serif;min-height:100vh;display:flex;justify-content:center;padding:24px 16px}
+main{width:100%;max-width:460px}
+h1{font-size:2rem;margin:0 0 4px;text-align:center}
+.sub{text-align:center;color:var(--muted);margin:0 0 22px;font-family:system-ui,sans-serif}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:16px;font-family:system-ui,sans-serif}
+.card h2{font-family:Georgia,serif;font-size:1.2rem;margin:0 0 10px}
+label{display:block;font-size:.9rem;color:var(--muted);margin:12px 0 6px}
+textarea,select,input{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--soft);color:var(--text);font:inherit;font-size:1rem}
+textarea{min-height:130px}
+button{display:block;width:100%;margin-top:14px;padding:13px;border:0;border-radius:10px;background:var(--red);color:#fff;font:inherit;font-weight:600;font-size:1rem;cursor:pointer}
+button.alt{background:var(--soft);color:var(--text);border:1px solid var(--line)}
+button:disabled{opacity:.5}
+.reveal{text-align:center;padding:30px 10px;border-radius:12px;background:var(--soft);cursor:pointer;user-select:none}
+.reveal .big{font-family:Georgia,serif;font-size:2.1rem;font-weight:700;color:var(--green)}
+.hint,.note{color:var(--muted);font-size:.88rem;line-height:1.45}
+.note{margin-top:10px}
+.err{color:var(--red);margin-top:12px;font-size:.92rem}
+.ok{color:var(--green);margin-top:12px;font-size:.92rem}
+.prog{height:8px;background:var(--soft);border-radius:99px;overflow:hidden;margin:8px 0}
+.prog div{height:100%;background:var(--green)}
+summary{cursor:pointer;font-family:Georgia,serif;font-size:1.1rem;font-weight:700}
+</style>
+</head>
+<body>
+<main>
+<h1>🎅 Secret Santa</h1>
+<p class="sub">Pick your name. Choose a PIN. Find out who you're gifting.</p>
+<div id="app"></div>
+</main>
+<script>
+var SUPABASE_URL = 'https://dgkmyojrqvmbzuqanlwy.supabase.co/rest/v1/';
+var SUPABASE_KEY = 'sb_publishable_YXQC0KJFHTnCPwp_KqAPHA_ytjgzofa';
+
+(function(){
+  var app=document.getElementById('app');
+  var st=null,result=null,revealed=false,busy=false,msg='',msgOk=false,orgMsg='',orgOk=false,orgOpen=false,draft=null,lastName='';
+  try{lastName=localStorage.getItem('santa-name')||'';}catch(e){}
+
+  function esc(s){return String(s).replace(/[&<"'>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  function api(fn,args){
+    return fetch(SUPABASE_URL+'rpc/'+fn,{method:'POST',headers:{'apikey':SUPABASE_KEY,'Content-Type':'application/json'},body:JSON.stringify(args||{})})
+      .then(function(r){return r.json();});
+  }
+  function load(){return api('get_state').then(function(s){st=s;render();}).catch(function(){app.innerHTML='<div class="card"><h2>Can\'t connect</h2><p class="note">Check the Supabase URL and key in this file.</p></div>';});}
+
+  function render(){
+    if(!st){app.innerHTML='<div class="card">Loading…</div>';return;}
+    var names=st.names||[],drawn=st.drawn||[],h='';
+    if(!names.length){
+      h+='<div class="card"><h2>Not set up yet</h2><p class="note">The organizer needs to add the names (see the Organizer section below).</p></div>';
+    }else if(result){
+      h+='<div class="card"><h2>Hi '+esc(result.name)+'! Your secret mission</h2><div class="reveal" id="rv">'+
+        (revealed?'<div class="hint">You are Secret Santa for</div><div class="big">'+esc(result.recipient)+'</div>':'<div class="hint">Tap to reveal who you\'re gifting</div><div class="big">🎁</div>')+
+        '</div><p class="note">Come back any time: pick your name and enter your PIN to see this again. Keep it secret!</p><button class="alt" id="done">Done</button></div>';
+    }else{
+      var sel=names.slice().sort().map(function(n){return '<option'+(n===lastName?' selected':'')+'>'+esc(n)+'</option>';}).join('');
+      h+='<div class="card"><h2>Find your person</h2><label for="who">Who are you?</label><select id="who">'+sel+'</select>'+
+        '<label for="pin">Your PIN (4+ characters)</label><input id="pin" type="password" autocomplete="off" placeholder="Choose one the first time">'+
+        '<button id="go"'+(busy?' disabled':'')+'>'+ (busy?'Working…':'Show me my person 🎲')+'</button>'+ 
+        (msg?'<div class="'+(msgOk?'ok':'err')+'">'+esc(msg)+'</div>':'')+
+        '<p class="note"><b>First time?</b> Pick your own name and make up a PIN, then you\'ll draw. <b>Back again?</b> Same name and PIN. Nobody else, not even the organizer, can see your result.</p></div>';
+      var pct=Math.round(100*drawn.length/names.length);
+      h+='<div class="card"><h2>Progress</h2><div class="prog"><div style="width:'+pct+'%"></div></div><div class="note">'+drawn.length+' of '+names.length+' have drawn</div></div>';
+    }
+    h+='<div class="card"><details'+(orgOpen?' open':'')+' id="org"><summary>Organizer</summary>'+ 
+      '<label for="nm">Names (one per line, include yourself)</label><textarea id="nm">'+esc(draft!==null?draft:names.join('\n'))+'</textarea>'+ 
+      '<label for="op">Organizer password'+(st.has_organizer?'':' (choose one now)')+'</label><input id="op" type="password" autocomplete="off">'+ 
+      '<button id="save" class="alt">Save names</button>'+ (orgMsg?'<div class="'+(orgOk?'ok':'err')+'">'+esc(orgMsg)+'</div>':'')+ 
+      '<p class="note">Saving starts a fresh round and clears all draws. Only add 3 or more names. You can\'t see anyone\'s result from here.</p></details></div>';
+    app.innerHTML=h;
+
+    var rv=document.getElementById('rv');if(rv)rv.onclick=function(){revealed=!revealed;render();};
+    var dn=document.getElementById('done');if(dn)dn.onclick=function(){result=null;revealed=false;msg='';load();};
+    var go=document.getElementById('go');if(go)go.onclick=doDraw;
+    var pin=document.getElementById('pin');if(pin)pin.onkeydown=function(e){if(e.key==='Enter')doDraw();};
+    var org=document.getElementById('org');org.ontoggle=function(){orgOpen=org.open;};
+    document.getElementById('nm').oninput=function(e){draft=e.target.value;};
+    document.getElementById('save').onclick=doSave;
+  }
+
+  function doDraw(){
+    var name=document.getElementById('who').value,pin=document.getElementById('pin').value;
+    busy=true;msg='';render();
+    api('draw',{p_name:name,p_pin:pin}).then(function(r){
+      busy=false;
+      if(r&&r.ok){lastName=name;try{localStorage.setItem('santa-name',name);}catch(e){}result={name:name,recipient:r.recipient};revealed=false;load();}
+      else{msg=(r&&r.error)||'Something went wrong.';msgOk=false;load();}
+    }).catch(function(){busy=false;msg='Network problem. Try again.';load();});
+  }
+
+  function doSave(){
+    var seen={},names=[];
+    document.getElementById('nm').value.split('\n').map(function(s){return s.trim();}).filter(Boolean).forEach(function(n){var k=n.toLowerCase();if(!seen[k]){seen[k]=1;names.push(n);}});
+    var pin=document.getElementById('op').value;
+    if(st.drawn&&st.drawn.length&&!confirm('Some people have already drawn. Saving starts a new round and clears all draws. Continue?'))return;
+    orgOpen=true;
+    api('save_names',{org_pin:pin,new_names:names}).then(function(r){
+      if(r&&r.ok){orgMsg='Saved! Share this page\'s link with your friends.';orgOk=true;draft=null;result=null;}
+      else{orgMsg=(r&&r.error)||'Something went wrong.';orgOk=false;}
+      load();
+    }).catch(function(){orgMsg='Network problem. Try again.';orgOk=false;load();});
+  }
+
+  load();
+})();
+</script>
+</body>
+</html>
